@@ -746,7 +746,7 @@
             <button type="button" id="btn-contacts-vcf" class="py-2.5 px-2 bg-white hover:bg-sky-100 text-sky-800 border border-sky-300 rounded-xl text-xs font-extrabold">📁 연락처 파일 열기<br><span class="font-medium text-[10px] text-slate-500">(아이폰 · .vcf)</span></button>
           </div>
           <button type="button" id="btn-contacts-one" class="w-full py-1.5 bg-white text-sky-700 border border-sky-200 rounded-lg text-[11px] font-bold">시험: 한 명씩 고르기 (여러 명이 안 넘어올 때)</button>
-          <p id="contacts-help" class="text-[11px] text-slate-500 leading-snug">아이폰: 연락처 앱에서 사람들을 고르고 <b>연락처 공유</b>로 파일에 저장한 뒤, 위 '연락처 파일 열기'로 선택하세요.</p>
+          <p id="contacts-help" class="text-[11px] text-slate-500 leading-snug">연락처 파일(.vcf)을 열면 검색창과 체크 목록이 떠요. 필요한 사람만 체크해서 [담기]를 누르세요. (폰 연락처 앱 ⋮ → 설정 → 연락처 내보내기 → 내장 저장공간)</p>
           <input id="input-contacts-vcf" type="file" accept=".vcf,text/vcard,text/x-vcard,text/directory" multiple class="hidden">
         </div>
         <div class="grid grid-cols-2 gap-2">
@@ -4230,8 +4230,39 @@
       vInp.addEventListener('change', async () => {
         const all = [];
         for (const f of Array.from(vInp.files || [])) { try { all.push(...parseVcf(await f.text())); } catch (e) {} }
-        addToBox(all);
+        if (all.length > 20) openChooser(all); else addToBox(all);
       });
+      // 연락처가 많을 때: 검색 + 체크로 필요한 사람만 고르는 창
+      function openChooser(all) {
+        const esc = (t) => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const items = all.filter(c => String(c.tel || '').replace(/\D/g, '').length >= 7).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+        const checked = new Set();
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;z-index:200;background:rgba(15,23,42,.6);display:flex;align-items:flex-end;justify-content:center;';
+        ov.innerHTML = '<div style="background:#fff;width:100%;max-width:520px;height:88vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;overflow:hidden;">'
+          + '<div style="padding:12px 14px 8px;border-bottom:1px solid #e2e8f0;"><div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:15px;">📇 가져올 사람 고르기</b><button type="button" id="cc-x" style="font-size:18px;color:#64748b;padding:2px 8px;">✕</button></div>'
+          + '<input id="cc-q" type="search" placeholder="이름이나 번호로 찾기" style="width:100%;margin-top:8px;padding:9px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;"></div>'
+          + '<div id="cc-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;"></div>'
+          + '<div style="padding:10px 14px;border-top:1px solid #e2e8f0;display:flex;gap:8px;align-items:center;"><span id="cc-n" style="font-size:12px;color:#475569;flex:1;">0명 선택</span><button type="button" id="cc-ok" style="background:#4f46e5;color:#fff;font-weight:800;padding:10px 18px;border-radius:12px;font-size:14px;">담기</button></div></div>';
+        document.body.appendChild(ov);
+        const listEl = ov.querySelector('#cc-list'), qEl = ov.querySelector('#cc-q'), nEl = ov.querySelector('#cc-n');
+        const draw = () => {
+          const q = qEl.value.trim().toLowerCase(), qd = /^[\d\s-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+          const rows = [];
+          items.forEach((c, i) => {
+            if (q && !(c.name.toLowerCase().includes(q) || (qd && String(c.tel).replace(/\D/g, '').includes(qd)))) return;
+            rows.push('<label style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #f1f5f9;"><input type="checkbox" data-i="' + i + '"' + (checked.has(i) ? ' checked' : '') + ' style="width:20px;height:20px;"><span style="flex:1;font-size:14px;font-weight:700;">' + esc(c.name) + '</span><span style="font-size:12px;color:#64748b;">' + esc(normPhone(c.tel)) + '</span></label>');
+          });
+          listEl.innerHTML = rows.length ? rows.join('') : '<p style="padding:20px;text-align:center;color:#94a3b8;font-size:13px;">찾는 사람이 없어요</p>';
+        };
+        listEl.addEventListener('change', (e) => { const t = e.target; if (!t || t.type !== 'checkbox') return; const i = +t.dataset.i; if (t.checked) checked.add(i); else checked.delete(i); nEl.textContent = checked.size + '명 선택'; });
+        qEl.addEventListener('input', draw);
+        const close = () => ov.remove();
+        ov.querySelector('#cc-x').onclick = close;
+        ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+        ov.querySelector('#cc-ok').onclick = () => { const pick = Array.from(checked).map(i => items[i]); close(); if (pick.length) addToBox(pick); else showToast('고른 사람이 없어요.'); };
+        draw();
+      }
       window._parseVcf = parseVcf;
     })();
 
