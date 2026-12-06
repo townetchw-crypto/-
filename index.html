@@ -739,6 +739,15 @@
         <div class="hidden">
           <select id="input-batch-subgroup"><option value="all">전체</option></select>
         </div>
+        <div class="bg-sky-50 border border-sky-200 rounded-xl p-2.5 space-y-2">
+          <p class="text-xs font-extrabold text-sky-900">📇 내 전화번호부에서 가져오기 (이름·전화번호)</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btn-contacts-pick" class="py-2.5 px-2 bg-white hover:bg-sky-100 text-sky-800 border border-sky-300 rounded-xl text-xs font-extrabold">📱 연락처에서 고르기<br><span class="font-medium text-[10px] text-slate-500">(안드로이드 크롬)</span></button>
+            <button type="button" id="btn-contacts-vcf" class="py-2.5 px-2 bg-white hover:bg-sky-100 text-sky-800 border border-sky-300 rounded-xl text-xs font-extrabold">📁 연락처 파일 열기<br><span class="font-medium text-[10px] text-slate-500">(아이폰 · .vcf)</span></button>
+          </div>
+          <p id="contacts-help" class="text-[11px] text-slate-500 leading-snug">아이폰: 연락처 앱에서 사람들을 고르고 <b>연락처 공유</b>로 파일에 저장한 뒤, 위 '연락처 파일 열기'로 선택하세요.</p>
+          <input id="input-contacts-vcf" type="file" accept=".vcf,text/vcard,text/x-vcard,text/directory" multiple class="hidden">
+        </div>
         <div class="grid grid-cols-2 gap-2">
           <button type="button" id="btn-ocr-camera" class="py-2.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-extrabold flex items-center justify-center space-x-1 transition">
             <span>📷</span>
@@ -4150,6 +4159,71 @@
         statusBox.classList.add('hidden');
       }
     }
+
+    // --- [전화번호부에서 이름·전화번호 가져오기] ---
+    (function setupContactsImport() {
+      const ta = document.getElementById('textarea-batch-input');
+      const normPhone = (raw) => {
+        let d = String(raw || '').replace(/[^\d+]/g, '');
+        if (d.startsWith('+82')) d = '0' + d.slice(3);
+        d = d.replace(/\D/g, '');
+        if (/^010\d{8}$/.test(d)) return d.replace(/^(\d{3})(\d{4})(\d{4})$/, '$1-$2-$3');
+        if (/^01\d{9}$/.test(d)) return d.replace(/^(\d{3})(\d{3})(\d{4})$/, '$1-$2-$3');
+        return d;
+      };
+      const addToBox = (list) => {
+        const club = getActiveClub();
+        const have = new Set((club.members || []).map(m => String(m.phone || '').replace(/\D/g, '')).filter(Boolean));
+        const seen = new Set(); let skipped = 0; const lines = [];
+        list.forEach(c => {
+          const name = String(c.name || '').trim(); const ph = normPhone(c.tel);
+          if (!name) return;
+          const key = ph.replace(/\D/g, '');
+          if (key && (have.has(key) || seen.has(key))) { skipped++; return; }
+          if (key) seen.add(key);
+          lines.push(ph ? name + ' ' + ph : name);
+        });
+        if (lines.length) { ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + lines.join('\n'); ta.dispatchEvent(new Event('input')); }
+        showToast(lines.length ? '📇 ' + lines.length + '명을 가져왔어요' + (skipped ? ' (이미 있는 ' + skipped + '명 제외)' : '') + '. 확인 후 [일괄 등록하기]를 누르세요.' : (skipped ? '이미 등록된 번호예요 (' + skipped + '명 제외)' : '가져올 연락처가 없어요.'));
+      };
+      const qp = (v) => { try { const bytes = []; v.replace(/=([0-9A-Fa-f]{2})|([^=])/g, (m, h, c) => { if (h) bytes.push(parseInt(h, 16)); else for (const b of new TextEncoder().encode(c)) bytes.push(b); return ''; }); return new TextDecoder('utf-8').decode(new Uint8Array(bytes)); } catch (e) { return v; } };
+      function parseVcf(text) {
+        text = text.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').replace(/=\n/g, '');
+        const out = [];
+        text.split(/BEGIN:VCARD/i).slice(1).forEach(card => {
+          let fn = '', n = '', tel = '';
+          card.split('\n').forEach(line => {
+            const i = line.indexOf(':'); if (i < 0) return;
+            const head = line.slice(0, i).toUpperCase(); let val = line.slice(i + 1).trim();
+            const key = head.split(';')[0];
+            if (/QUOTED-PRINTABLE/.test(head)) val = qp(val);
+            if (key === 'FN' && !fn) fn = val;
+            else if (key === 'N' && !n) { const p = val.split(';'); n = ((p[0] || '') + (p[1] || '')).trim(); }
+            else if (key === 'TEL' && !tel) tel = val;
+          });
+          const name = (fn || n).trim(); if (name) out.push({ name, tel });
+        });
+        return out;
+      }
+      const pickBtn = document.getElementById('btn-contacts-pick');
+      const canPick = !!(navigator.contacts && navigator.contacts.select);
+      pickBtn.addEventListener('click', async () => {
+        if (!canPick) { showToast('이 폰에서는 연락처에서 바로 고르기가 안 돼요. 오른쪽 [연락처 파일 열기]를 이용해 주세요.'); return; }
+        try {
+          const res = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+          addToBox(res.map(r => ({ name: (r.name && r.name[0]) || '', tel: (r.tel && r.tel[0]) || '' })));
+        } catch (e) { /* 선택 창을 닫은 경우 */ }
+      });
+      if (!canPick) pickBtn.classList.add('opacity-50');
+      const vInp = document.getElementById('input-contacts-vcf');
+      document.getElementById('btn-contacts-vcf').addEventListener('click', () => { vInp.value = ''; vInp.click(); });
+      vInp.addEventListener('change', async () => {
+        const all = [];
+        for (const f of Array.from(vInp.files || [])) { try { all.push(...parseVcf(await f.text())); } catch (e) {} }
+        addToBox(all);
+      });
+      window._parseVcf = parseVcf;
+    })();
 
     document.getElementById('btn-ocr-camera').addEventListener('click', () => {
       const inp = document.getElementById('input-ocr-camera');
