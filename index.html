@@ -3037,8 +3037,15 @@
         [['날짜', DW[0]], ['내역', DW[1]], ['금액', DW[2]]].forEach(([t, w]) => { rect(x, y, w, HEADH, '#f8fafc'); T(t, x, x + w, y + HEADH / 2, { weight: 800 }); x += w; });
         y += HEADH;
         let pageSum = 0;
+        // 남는 세로 공간: 빈 줄은 일정한 높이(30)로 채우고, 30 미만의 자투리는 모든 줄에 조금씩 나눠 얇은 빈 줄이 생기지 않게 함
+        const reserve = single ? TOTH : (SUBH + (last ? TOTH : 0));
+        const usedH = chunks[pi].reduce((t, k) => t + rows[k].h, 0);
+        const rem0 = BOT - reserve - y - usedH;
+        const nb = Math.max(0, Math.floor(rem0 / 30)), left = Math.max(0, rem0 - nb * 30);
+        const nRows = chunks[pi].length + nb;
+        const extra = nRows > 0 ? left / nRows : 0;
         chunks[pi].forEach(k => {
-          const rw = rows[k]; pageSum += Number(rw.it.amt) || 0;
+          const rw = Object.assign({}, rows[k], { h: rows[k].h + extra }); pageSum += Number(rw.it.amt) || 0;
           const ym = y + rw.h / 2; let xx = M;
           DW.forEach(w => { rect(xx, y, w, rw.h); xx += w; });
           T(String(rw.it.date || '').slice(0, 10).replace(/-/g, '.'), M, M + DW[0], ym, { size: 12 });
@@ -3047,12 +3054,7 @@
           T(fm(rw.it.amt), M + DW[0] + DW[1], M + TWD, ym, { align: 'right' });
           y += rw.h;
         });
-        const reserve = single ? TOTH : (SUBH + (last ? TOTH : 0));
-        // A4 높이에 맞춰 빈 줄 채우기 (세로줄이 끝까지 이어지도록)
-        let rem = BOT - reserve - y;
-        const nb = Math.floor(rem / 30), left = rem - nb * 30;
-        const blanks = nb > 0 ? Array.from({ length: nb }, (_, i) => (i === nb - 1 ? 30 + left : 30)) : (left > 0 ? [left] : []);
-        blanks.forEach(h => { let xb = M; DW.forEach(w => { rect(xb, y, w, h); xb += w; }); y += h; });
+        for (let b = 0; b < nb; b++) { const hb = 30 + extra; let xb = M; DW.forEach(w => { rect(xb, y, w, hb); xb += w; }); y += hb; }
         const sumRow = (label, v, h, fill) => {
           rect(M, y, DW[0], h, fill); rect(M + DW[0], y, DW[1], h, fill); rect(M + DW[0] + DW[1], y, DW[2], h, fill);
           T(label, M + DW[0], M + DW[0] + DW[1], y + h / 2, { weight: 800 });
