@@ -3041,7 +3041,8 @@
         const reserve = single ? TOTH : (SUBH + (last ? TOTH : 0));
         const usedH = chunks[pi].reduce((t, k) => t + rows[k].h, 0);
         const rem0 = BOT - reserve - y - usedH;
-        const nb = Math.max(0, Math.floor(rem0 / 30)), left = Math.max(0, rem0 - nb * 30);
+        const spread = !last && chunks[pi].length > 0; // 다음 쪽이 이어지는 쪽은 빈 줄 없이 데이터 줄 높이로 꽉 채움
+        const nb = spread ? 0 : Math.max(0, Math.floor(rem0 / 30)), left = Math.max(0, rem0 - nb * 30);
         const nRows = chunks[pi].length + nb;
         const extra = nRows > 0 ? left / nRows : 0;
         chunks[pi].forEach(k => {
